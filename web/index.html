@@ -155,6 +155,15 @@
     padding:9px 14px;border-top:1px solid #1b1719;background:rgba(0,0,0,.28);
     font-size:10.5px;color:var(--fg-3);position:relative;z-index:1}
   .wd-foot .spacer{flex:1 1 auto}
+  .wd-run-note{display:inline-flex;align-items:center;gap:5px;font-size:10px;padding:2px 7px;
+    border-radius:999px;border:1px solid var(--line-2);color:#8a817c;white-space:nowrap}
+  .wd-run-note.run{color:#d9b36a;border-color:#6a5528;background:rgba(217,179,106,.08)}
+  .wd-run-note.run:before{content:"";width:6px;height:6px;border-radius:50%;background:#d9b36a;
+    animation:wdPulse .9s infinite ease-in-out}
+  .wd-run-note.ok{color:#7fd0a0;border-color:#2f5c44;background:rgba(127,208,160,.08)}
+  .wd-run-note.warn{color:#e0b76a;border-color:#6a5228;background:rgba(224,183,106,.08)}
+  .wd-run-note.bad{color:#e08585;border-color:#6b3030;background:rgba(224,133,133,.08)}
+  @keyframes wdPulse{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
   .wd-foot.cb{padding-top:6px;padding-bottom:7px;border-top:0;background:transparent;font-size:9.5px;color:#6b625e}
   .wd-foot.cb #gdLine{max-width:44ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .wd-foot select{background:#131316;color:var(--fg-2);border:1px solid var(--line-2);
@@ -204,12 +213,14 @@
   .er-fix-note.bad{color:#e05030}
   .btn .cnt.warn{color:var(--amber)}
   .errs{position:absolute;left:50%;bottom:calc(16px + 7vh);transform:translate(-50%,0) translateY(12px) scale(.985);z-index:6;
-    width:min(760px,94%);max-height:min(60%,540px);
+    width:min(760px,94%);max-height:min(46vh,470px);
     display:flex;flex-direction:column;
     background:linear-gradient(180deg,rgba(12,12,15,.965),rgba(8,8,11,.94));
     border:1px solid var(--line-2);border-radius:12px;box-shadow:0 20px 56px rgba(0,0,0,.6);
     opacity:0;pointer-events:none;transition:opacity .24s ease,transform .24s ease}
-  .errs.show{opacity:1;pointer-events:auto;transform:translate(-50%,0) translateY(0) scale(1)}
+  .errs.show{opacity:1;pointer-events:auto;transform:translate(-50%,0) translateY(0) scale(1);
+    box-shadow:0 20px 56px rgba(0,0,0,.6),0 0 0 100vmax rgba(0,0,0,.46)}
+  .errs.expanded{max-height:min(84vh,980px)}
   .er-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);flex:0 0 auto}
   .er-head b{font-size:12px;letter-spacing:.18em;white-space:nowrap}
   .er-head .meta{color:var(--fg-3);font-size:11px;white-space:nowrap}
@@ -223,7 +234,8 @@
   .er-row .tm{color:var(--fg-3);font-variant-numeric:tabular-nums}
   .er-body.tv .er-row{grid-template-columns:128px 46px 1fr}
   @media (max-width:600px){
-    .errs{width:96%;bottom:calc(10px + 6vh);max-height:60%}
+    .errs{width:96%;bottom:calc(10px + 6vh);max-height:46vh}
+    .errs.expanded{max-height:84vh}
     .er-row{grid-template-columns:64px 1fr}
     .er-row .lv{display:none}
     .er-body.tv .er-row{grid-template-columns:104px 1fr}
@@ -562,6 +574,13 @@
     <div class="swatch" data-scheme="cyan"><i></i></div>
     <div class="swatch" data-scheme="white"><i></i></div>
   </div>
+  <div class="group">
+    <label>加载</label>
+    <div class="seg" id="introSeg">
+      <button data-v="original" title="原来的 550C 开场">原版</button>
+      <button data-v="video" title="先播 boot_intro.mp4 短片，再进原流程">影片</button>
+    </div>
+  </div>
   <label class="toggle"><input type="checkbox" id="auto">自动播放</label>
   <label class="toggle"><input type="checkbox" id="loop">循环</label>
   <label class="toggle" title="动画结束时播一句欢迎语（不显示文字）"><input type="checkbox" id="voice">欢迎语</label>
@@ -642,6 +661,7 @@
         <div class="gd-body" id="gdBody"></div>
         <div class="wd-foot">
           <span id="wdFootNote">读不到看门狗状态</span>
+          <span id="wdRunNote" class="wd-run-note" title="上一次手动自检的耗时与结果">未手动执行</span>
           <span class="spacer"></span>
           <span id="wdMode">全天候 · 每 <i>--</i> 秒一轮</span>
         </div>
@@ -721,6 +741,7 @@
       <span class="er-fix-note" id="erFixNote"></span>
       <button class="btn primary" id="erFix" title="把今天的报错按规则过一遍：能修的自己修（重载插件 / 截采样 / checkpoint / 拉起链路），修不了的标出来告诉你该动哪儿">检查并修理</button>
       <button class="btn" id="erCopy">复制</button>
+      <button class="btn" id="erFold" title="展开/收起日志区，默认只占半屏，展开后铺到八成屏">展开</button>
       <button class="btn" id="erRefresh">刷新</button>
     </div>
     <div class="er-body" id="erBody"></div>
@@ -740,7 +761,7 @@
   var idMatch = location.pathname.match(/^(.*)\/page\/plugin\/[^/]+/);
   var API = (idMatch ? idMatch[1] : "") + "/api/plugin/kira-ai-plugin-550c-boot";
   var stage = document.getElementById("stage");
-  var state = { mode: "full", scheme: "amber", auto: true, loop: false, duration: 14, voice: true };
+  var state = { mode: "full", scheme: "amber", auto: true, loop: false, duration: 14, voice: true, intro: "original" };
   var running = false, timer = null;
 
   function toast(msg, isErr) {
@@ -860,6 +881,9 @@
     Array.prototype.forEach.call(document.querySelectorAll(".swatch"), function (s) {
       s.classList.toggle("active", s.dataset.scheme === state.scheme);
     });
+    Array.prototype.forEach.call(document.querySelectorAll("#introSeg button"), function (b) {
+      b.classList.toggle("active", b.dataset.v === state.intro);
+    });
     document.getElementById("auto").checked = state.auto;
     document.getElementById("loop").checked = state.loop;
     var vb = document.getElementById("voice");
@@ -871,18 +895,18 @@
     document.getElementById("replay").disabled = state.mode === "off";
   }
 
-  function src(bust, forceAuto) {
+  function src(bust, forceAuto, forceIdle) {
     return "show.html?mode=" + encodeURIComponent(state.mode)
       + "&scheme=" + encodeURIComponent(state.scheme)
-      + "&auto=" + (forceAuto || state.auto ? "1" : "0")
+      + "&auto=" + (forceIdle ? "0" : (forceAuto || state.auto ? "1" : "0"))
       + "&_t=" + (bust || Date.now());
   }
 
-  function load(keepRunning, forceAuto) {
+  function load(keepRunning, forceAuto, forceIdle) {
     running = false;
     if (timer) { clearTimeout(timer); timer = null; }
     document.getElementById("fLink").textContent = "link loading…";
-    stage.src = src(null, forceAuto);
+    stage.src = src(null, forceAuto, forceIdle);
     if (!keepRunning) setState(state.mode === "off" ? "黑屏" : "待机");
   }
 
@@ -1013,15 +1037,26 @@
   }
   ["pointerdown", "keydown", "touchstart"].forEach(function (ev) {
     window.addEventListener(ev, unlockAudio, { once: false, passive: true });
+    window.addEventListener(ev, function () {
+      var v = document.getElementById("introVid");
+      if (v && v.style.display === "block" && v.muted) v.muted = false;
+    }, { passive: true });
   });
   if (window.speechSynthesis && typeof window.speechSynthesis.onvoiceschanged !== "undefined") {
     window.speechSynthesis.onvoiceschanged = function () { pickFemaleVoice(); };
   }
 
-  function replay() {
-    if (state.mode === "off") return toast("黑屏模式下没有动画可播", true);
+  var introVid = null;
+  function stopIntroVideo() {
+    if (!introVid) return;
+    introVid.onended = null;
+    try { introVid.pause(); } catch (e) {}
+    introVid.style.display = "none";
+  }
+  function startOriginal() {
     // 页内 bootUp() 有 launched 锁，重播只能整帧重载，才能从头跑完整段
     // 手动重播必须强制带 auto=1：面板存“不自动播放”时，重载后仍会停在待机层
+    stopIntroVideo();
     load(true, true);
     running = true;
     setState("播放中", "run");
@@ -1031,8 +1066,69 @@
       if (running) { running = false; setState("待机"); }
     }, 240000);
   }
+  // 新片收尾：直接落到面板，不再接一遍老动画；点一下画面也算收尾，不回头重播
+  function finishIntro() {
+    stopIntroVideo();
+    running = false;
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (state.loop) { setTimeout(playIntroVideo, 700); return; }
+    if (state.mode === "off") {
+      document.getElementById("fLink").textContent = "link off";
+      setState("黑屏", null);
+      return;
+    }
+    try { stage.removeAttribute("src"); } catch (e) {}   // 老动画一帧都不碰，免得底下又自己开场
+    document.getElementById("fLink").textContent = "link idle";
+    setState("收工", "on");
+    sayWelcome();
+    setTimeout(function () { openStatus(); openErrors(true); }, 900);
+  }
+  function ensureIntroVid() {
+    var v = document.getElementById("introVid");
+    if (v) return v;
+    v = document.createElement("video");
+    v.id = "introVid";
+    v.muted = true;
+    v.setAttribute("playsinline", "");
+    v.setAttribute("webkit-playsinline", "");
+    v.preload = "metadata";
+    v.src = "boot_intro.mp4";
+    v.style.cssText = "display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:3;cursor:pointer";
+    v.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (v.style.display === "block") finishIntro();
+    });
+    (document.querySelector("main") || document.body).appendChild(v);
+    return v;
+  }
+  function playIntroVideo() {
+    introVid = ensureIntroVid();
+    if (!introVid) return startOriginal();
+    running = false;
+    if (timer) { clearTimeout(timer); timer = null; }
+    stage.removeAttribute("src");
+    introVid.onended = function () { finishIntro(); };
+    if (!introVid.getAttribute("src")) introVid.src = "boot_intro.mp4";   // 片子按需才拉，别拖慢面板
+    introVid.style.display = "block";
+    introVid.muted = false;
+    try { introVid.currentTime = 0; } catch (e) {}
+    setState("影片", "run");
+    document.getElementById("fLink").textContent = "link intro";
+    var p = introVid.play();
+    if (p && p.catch) p.catch(function () {
+      introVid.muted = true;   // 被浏览器拦了先静音起播，手指一碰就出声
+      var p2 = introVid.play();
+      if (p2 && p2.catch) p2.catch(function () { startOriginal(); });
+    });
+  }
+  function replay() {
+    if (state.mode === "off") return toast("黑屏模式下没有动画可播", true);
+    if (state.intro === "video") return playIntroVideo();
+    startOriginal();
+  }
 
   function skip() {
+    if (introVid && introVid.style.display === "block") { finishIntro(); return; }
     stage.contentWindow.postMessage({ cmd: "skip" }, "*");
     running = false;
     setState("已跳过");
@@ -1083,6 +1179,14 @@
       load(true);
     });
   });
+  var introSeg = document.getElementById("introSeg");
+  if (introSeg) introSeg.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    state.intro = b.dataset.v;
+    sync();
+    if (state.intro === "video") playIntroVideo(); else startOriginal();
+  });
   document.getElementById("auto").addEventListener("change", function (e) {
     state.auto = e.target.checked;
     sync();
@@ -1106,6 +1210,7 @@
   // 画面被撤掉之后，点中间那块（logo）照样能起播
   if (mainEl) mainEl.addEventListener("click", function (e) {
     if (e.target.closest(".status, .errs, button")) return;
+    if (introVid && introVid.style.display === "block") { finishIntro(); return; }
     if (mainEl.classList.contains("idle") && state.mode !== "off") replay();
   });
 
@@ -1119,7 +1224,7 @@
       body: JSON.stringify({
         mode: state.mode, scheme: state.scheme,
         auto_play: state.auto, loop: state.loop, duration_hint: state.duration,
-        voice_welcome: state.voice
+        voice_welcome: state.voice, intro: state.intro
       })
     }).then(function (r) { return r.json(); }).then(function (res) {
       toast(res.status === "ok" ? (res.msg || "已保存") : (res.msg || "保存失败"), res.status !== "ok");
@@ -1711,19 +1816,7 @@
   }
 
   function checkFrameworkNow() {
-    var btn = document.querySelector("#stFwSeg button[data-v='now']");
-    if (btn) btn.disabled = true;
-    fetch(API + "/framework/check", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: "{}"
-    }).then(function (r) { return r.json(); }).then(function (res) {
-      toast((res && res.msg) || "已发出请求", !(res && res.status === "ok"));
-    }).catch(function () { toast("请求失败", true); })
-      .then(function () {
-        if (btn) { setTimeout(function () { btn.disabled = false; }, 4000); }
-      });
+    runWithTimer("#stFwSeg button[data-v='now']", "检查中", "/framework/check", 3200);
   }
 
   function unblockUpdater(id) {
@@ -1742,20 +1835,50 @@
     }).catch(function () { toast("请求失败", true); });
   }
 
-  function checkUpdaterNow() {
-    var btn = document.querySelector("#stUpSeg button[data-v='now']");
-    if (btn) { btn.disabled = true; }
-    fetch(API + "/updater/check", {
+  /* 检查按钮的正计时：请求一发出就把按钮文字换成「检查中 x.xs」，
+     服务端是 await 到跑完才回（wait:true），所以秒数就是真实耗时。
+     回来之后用 res.took_ms 显示准确值，再停 2.6 秒恢复按钮文字。 */
+  function runWithTimer(sel, label, url, restoreMs) {
+    var btn = document.querySelector(sel);
+    if (!btn) return;
+    var base = btn.getAttribute("data-base") || btn.textContent;
+    btn.setAttribute("data-base", base);
+    var t0 = Date.now();
+    var tick = null;
+    var secs = function () { return ((Date.now() - t0) / 1000).toFixed(1); };
+    btn.disabled = true;
+    btn.textContent = label + " 0.0s";
+    if (tick) clearInterval(tick);
+    tick = setInterval(function () { btn.textContent = label + " " + secs() + "s"; }, 200);
+    var stop = function (finalText) {
+      if (tick) { clearInterval(tick); tick = null; }
+      btn.textContent = finalText;
+      setTimeout(function () {
+        btn.textContent = base;
+        btn.disabled = false;
+      }, restoreMs || 2600);
+    };
+    fetch(API + url, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: "{}"
+      body: JSON.stringify({ wait: true })
     }).then(function (r) { return r.json(); }).then(function (res) {
-      toast((res && res.msg) || "已发出请求", !(res && res.status === "ok"));
-    }).catch(function () { toast("请求失败", true); })
-      .then(function () {
-        if (btn) { setTimeout(function () { btn.disabled = false; }, 3000); }
-      });
+      var ok = !!(res && res.status === "ok");
+      var tookMs = res && typeof res.took_ms === "number" ? res.took_ms : null;
+      var shown = tookMs != null ? (tookMs / 1000).toFixed(1) : secs();
+      toast((res && res.msg) || "已发出请求", !ok);
+      if (res && res.data) {
+        try { if (url.indexOf("framework") !== -1) renderFramework(res.data); else renderUpdater(res.data); } catch (e) {}
+      }
+      stop((ok ? "完成 " : "失败 ") + shown + "s");
+    }).catch(function () {
+      toast("请求失败", true);
+      stop("失败 " + secs() + "s");
+    });
+  }
+  function checkUpdaterNow() {
+    runWithTimer("#stUpSeg button[data-v='now']", "检查中", "/updater/check", 2600);
   }
 
   /* ===== 阈值告警横幅 ===== */
@@ -2271,6 +2394,27 @@
         t.innerHTML = "上次判定 <i>" + String(state.at_text).slice(11) + "</i>";
         l2.appendChild(t);
       }
+      if (state.took_ms != null) {
+        var tk = document.createElement("span");
+        tk.innerHTML = "耗时 <i>" + state.took_ms + "ms</i>";
+        l2.appendChild(tk);
+      }
+      var srcMap = { panel: "手动", fast: "急探", loop: "自动" };
+      if (state.source) {
+        var sc = document.createElement("span");
+        sc.innerHTML = "来源 <i>" + (srcMap[state.source] || state.source) + "</i>";
+        l2.appendChild(sc);
+      }
+      var lastAct = (state.actions || []).slice(-1)[0];
+      if (lastAct) {
+        var ac = document.createElement("span");
+        ac.style.maxWidth = "38ch";
+        ac.style.overflow = "hidden";
+        ac.style.textOverflow = "ellipsis";
+        ac.innerHTML = "最近动作 <i>" + String(lastAct.t + " " + lastAct.what + (lastAct.ok ? " 成功" : " 失败")) + "</i>";
+        ac.title = lastAct.t + " " + lastAct.what + " · " + (lastAct.msg || "");
+        l2.appendChild(ac);
+      }
     }
 
     var box = document.getElementById("wdLayers");
@@ -2342,26 +2486,46 @@
       });
   }
 
+  var wdTick = null;
+  function wdSetNote(cls, text) {
+    var n = document.getElementById("wdRunNote");
+    if (!n) return;
+    n.className = "wd-run-note" + (cls ? " " + cls : "");
+    n.textContent = text;
+    n.title = text;
+  }
   function wdFire() {
     var btn = document.querySelector("#wdSeg button[data-v='check']");
+    var t0 = Date.now();
+    var secs = function () { return ((Date.now() - t0) / 1000).toFixed(1); };
     if (btn) { btn.disabled = true; btn.textContent = "自检中…"; }
+    wdSetNote("run", "正在执行 · 0.0 秒");
+    if (wdTick) clearInterval(wdTick);
+    wdTick = setInterval(function () { wdSetNote("run", "正在执行 · " + secs() + " 秒"); }, 200);
     fetch(API + "/watchdog/run", {
       method: "POST", credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "panel" }),
+      body: JSON.stringify({ mode: "panel", wait: true }),
     })
       .then(function (r) { return r.json(); })
       .then(function (res) {
-        if (!res || res.status !== "ok") throw new Error((res && res.msg) || "启动失败");
-        toast(res.msg || "已开始自检");
-        setTimeout(loadWatchdog, 2500);
-        setTimeout(loadWatchdog, 7000);
-        setTimeout(function () {
-          if (btn) { btn.disabled = false; btn.textContent = "立即自检"; }
-        }, 9000);
+        if (!res || res.status !== "ok") throw new Error((res && res.msg) || "自检失败");
+        var v = res.verdict || "unknown";
+        var healthy = v === "healthy";
+        var bad = (res.bad || []).join("、");
+        var note = "完成 · 耗时 " + secs() + " 秒 · " + (healthy ? "全部正常" : ("异常 " + (bad || "见日志")));
+        if (res.took_ms) note += "（内部 " + (res.took_ms / 1000).toFixed(1) + "s）";
+        wdSetNote(healthy ? "ok" : "warn", note);
+        toast(healthy ? ("自检完成 · " + secs() + " 秒 · 正常") : ("自检完成 · " + secs() + " 秒 · " + v), !healthy);
+        if (res.data) wdRender(res.data);
+        loadWatchdog();
       })
       .catch(function (e) {
+        wdSetNote("bad", "失败 · " + secs() + " 秒 · " + e.message);
         toast("自检没起来：" + e.message, true);
+      })
+      .then(function () {
+        if (wdTick) { clearInterval(wdTick); wdTick = null; }
         if (btn) { btn.disabled = false; btn.textContent = "立即自检"; }
       });
   }
@@ -3135,6 +3299,17 @@
 
   document.getElementById("errBtn").addEventListener("click", toggleErrors);
   document.getElementById("erRefresh").addEventListener("click", function () { loadErrors("manual"); });
+  // 日志区展开/收起：默认半屏，展开铺到八成屏（报错多时不想被顶满屏）
+  (function () {
+    var foldBtn = document.getElementById("erFold");
+    if (!foldBtn) return;
+    foldBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var open = errsEl.classList.toggle("expanded");
+      foldBtn.textContent = open ? "收起" : "展开";
+      foldBtn.classList.toggle("primary", open);
+    });
+  })();
   document.getElementById("erView").addEventListener("click", function (e) {
     var b = e.target.closest("button");
     if (!b) return;
@@ -3194,11 +3369,14 @@
         state.mode = d.mode; state.scheme = d.scheme;
         state.auto = !!d.auto; state.loop = !!d.loop; state.duration = d.duration || 14;
         state.voice = d.voice !== false;
+        state.intro = (d.intro === "video") ? "video" : "original";
       }
     })
     .catch(function () { toast("读不到面板配置，用默认值先跑", true); })
     .then(function () {
-      sync(); load(); loadErrors("silent"); updateIdle();
+      sync();
+      if (state.intro === "video" && state.auto && state.mode !== "off") playIntroVideo(); else load();
+      loadErrors("silent"); updateIdle();
       tickClock(); setInterval(tickClock, 1000); idleNote();
     });
 })();

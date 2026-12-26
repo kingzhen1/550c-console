@@ -28,6 +28,7 @@ except ImportError:  # 离线自测时本文件不是包，退回平级导入
 PLUGIN_ID = "kira-ai-plugin-550c-boot"
 
 MODE_OPTIONS = ("simple", "full", "off")
+INTRO_OPTIONS = ("original", "video")
 SCHEME_OPTIONS = ("amber", "green", "cyan", "white")
 DEFAULTS = {
     "mode": "full",
@@ -45,6 +46,8 @@ DEFAULTS = {
     "trend_hours": 24,
     # 动画收尾那句 welcome back, master
     "voice_welcome": True,
+    # 加载动画：original=原版开场；video=先播 web/boot_intro.mp4 再进原流程
+    "intro": "original",
 }
 
 # 报错归并时抹掉的噪声：时间戳、端口、计数、十六进制地址这类每次都变的部分。
@@ -902,9 +905,13 @@ class Boot550CPlugin(BasePlugin):
             mode = DEFAULTS["mode"]
         if scheme not in SCHEME_OPTIONS:
             scheme = DEFAULTS["scheme"]
+        intro = str(cfg.get("intro") or DEFAULTS["intro"]).lower()
+        if intro not in INTRO_OPTIONS:
+            intro = DEFAULTS["intro"]
         return {
             "mode": mode,
             "scheme": scheme,
+            "intro": intro,
             "auto": bool(cfg.get("auto_play", DEFAULTS["auto_play"])),
             "loop": bool(cfg.get("loop", DEFAULTS["loop"])),
             "duration": int(cfg.get("duration_hint") or DEFAULTS["duration_hint"]),
@@ -1148,6 +1155,8 @@ class Boot550CPlugin(BasePlugin):
         for key in ("auto_play", "loop", "voice_welcome"):
             if key in payload:
                 patch[key] = bool(payload[key])
+        if str(payload.get("intro", "")).lower() in INTRO_OPTIONS:
+            patch["intro"] = str(payload["intro"]).lower()
         if "duration_hint" in payload:
             try:
                 patch["duration_hint"] = max(6, min(30, int(payload["duration_hint"])))
@@ -1305,15 +1314,43 @@ class Boot550CPlugin(BasePlugin):
         if self.updater is None:
             return {"status": "error", "msg": "自动更新没挂起来"}
         if self.updater.status().get("busy"):
-            return {"status": "ok", "msg": "正在查，别急"}
+            return {"status": "ok", "msg": "上一轮还在跑，等它跑完"}
 
-        async def _run():
-            result = await self.updater.check_now()
-            logger.info("[550C] 手动检查结束：%s", result)
+        payload = payload if isinstance(payload, dict) else {}
+        if payload.get("wait", True) is False:
+            async def _run():
+                result = await self.updater.check_now()
+                logger.info("[550C] 手动检查结束：%s", result)
 
-        # 下载可能要几十秒，别把面板的请求挂着；面板自己看 busy 和最近结果
-        asyncio.create_task(_run(), name="550c-manual-check")
-        return {"status": "ok", "msg": "已开始检查"}
+            asyncio.create_task(_run(), name="550c-manual-check")
+            return {"status": "ok", "msg": "已开始检查"}
+
+        t0 = time.time()
+        try:
+            res = await asyncio.wait_for(self.updater.check_now(), timeout=180)
+        except asyncio.TimeoutError:
+            took = int((time.time() - t0) * 1000)
+            logger.warning("[550C] 手动检查 180 秒未归")
+            return {"status": "error", "took_ms": took,
+                    "msg": "检查超过 180 秒还没回来，可能卡在下载，先看日志"}
+        took = int((time.time() - t0) * 1000)
+        st = await asyncio.to_thread(self.updater.status)
+        secs = took / 1000.0
+        logger.info("[550C] 手动更新检查：%ss · %s", secs, res)
+        if not res.get("ok"):
+            return {"status": "error", "took_ms": took, "data": st,
+                    "msg": "失败 · %s · 耗时 %.1f 秒" % (res.get("error") or "未知错误", secs)}
+        done = res.get("done") or []
+        failed = res.get("failed") or []
+        if failed:
+            msg = "完成（有失败）· 更新 %d 个，失败 %d 个 · 耗时 %.1f 秒" % (len(done), len(failed), secs)
+        elif done:
+            msg = "完成 · 更新 %d 个（%s）· 耗时 %.1f 秒" % (
+                len(done), "、".join(str(d.get("id")) for d in done[:3]), secs)
+        else:
+            msg = "完成 · 已是最新 · 耗时 %.1f 秒" % secs
+        return {"status": "ok", "msg": msg, "took_ms": took,
+                "done": done, "failed": failed, "data": st}
 
     @register.api("POST", "/updater/settings")
     async def api_updater_settings(self, payload: dict = None):
@@ -1364,14 +1401,38 @@ class Boot550CPlugin(BasePlugin):
         if self.fwupdater is None:
             return {"status": "error", "msg": "框架更新没挂起来"}
         if self.fwupdater.status().get("busy"):
-            return {"status": "ok", "msg": "正在查，别急"}
+            return {"status": "ok", "msg": "上一轮还在跑，等它跑完"}
 
-        async def _run():
-            result = await self.fwupdater.check_now()
-            logger.info("[550C] 框架手动检查结束：%s", result)
+        payload = payload if isinstance(payload, dict) else {}
+        if payload.get("wait", True) is False:
+            async def _run():
+                result = await self.fwupdater.check_now()
+                logger.info("[550C] 框架手动检查结束：%s", result)
 
-        asyncio.create_task(_run(), name="550c-fw-check")
-        return {"status": "ok", "msg": "已开始检查框架版本"}
+            asyncio.create_task(_run(), name="550c-fw-check")
+            return {"status": "ok", "msg": "已开始检查框架版本"}
+
+        t0 = time.time()
+        try:
+            res = await asyncio.wait_for(self.fwupdater.check_now(), timeout=300)
+        except asyncio.TimeoutError:
+            took = int((time.time() - t0) * 1000)
+            logger.warning("[550C] 框架手动检查 300 秒未归")
+            return {"status": "error", "took_ms": took,
+                    "msg": "检查超过 300 秒还没回来（可能在下载+冒烟测试），先看日志"}
+        took = int((time.time() - t0) * 1000)
+        st = await asyncio.to_thread(self.fwupdater.status)
+        secs = took / 1000.0
+        logger.info("[550C] 框架手动检查：%ss · %s", secs, res)
+        if not res.get("ok"):
+            return {"status": "error", "took_ms": took, "data": st,
+                    "msg": "失败 · %s · 耗时 %.1f 秒" % (res.get("error") or "未知错误", secs)}
+        if res.get("done"):
+            msg = "完成 · 已更新到 %s，准备重启 · 耗时 %.1f 秒" % (res.get("tag") or "新版本", secs)
+        else:
+            msg = "完成 · 已是最新%s · 耗时 %.1f 秒" % (
+                ("（%s）" % res.get("note")) if res.get("note") else "", secs)
+        return {"status": "ok", "msg": msg, "took_ms": took, "data": st}
 
     @register.api("POST", "/framework/settings")
     async def api_framework_settings(self, payload: dict = None):
@@ -1413,7 +1474,7 @@ class Boot550CPlugin(BasePlugin):
         if self.updater is None:
             return {"status": "error", "msg": "自动更新没挂起来"}
         payload = payload if isinstance(payload, dict) else {}
-        pid = str(payload.get("id") or "").strip()
+        pid = str(payload.get("pid") or payload.get("id") or "").strip()
         if not pid:
             return {"status": "error", "msg": "没说是哪个插件"}
         self.updater.unblock(pid)
@@ -1427,6 +1488,42 @@ class Boot550CPlugin(BasePlugin):
             return {"status": "error", "msg": "自愈没挂起来，看日志里的 550C 记录"}
         return {"status": "ok", "data": await asyncio.to_thread(self.healer.watchdog_status)}
 
+    @register.api("GET", "/faults")
+    async def api_faults(self):
+        """故障档案（现象/根因/步骤/代码），与看门狗共用 /root/KiraAI/tools/faults.py"""
+        def _load():
+            import importlib.util
+            path = "/root/KiraAI/tools/faults.py"
+            if not os.path.isfile(path):
+                return []
+            spec = importlib.util.spec_from_file_location("kira_faults", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            out = []
+            for f in mod.FAULTS:
+                out.append({"id": f["id"], "title": f["title"], "sign": f.get("sign", ""),
+                            "cause": f.get("cause", ""), "steps": f.get("steps") or [],
+                            "code": f.get("code", ""), "auto": bool(f.get("auto"))})
+            return out
+
+        return {"status": "ok", "data": await asyncio.to_thread(_load)}
+
+    @register.api("GET", "/faults/inspect")
+    async def api_faults_inspect(self):
+        """按档案体检一遍（目前只有模型重名这一项会真的查）"""
+        def _load():
+            import importlib.util
+            path = "/root/KiraAI/tools/faults.py"
+            if not os.path.isfile(path):
+                return {"dups": [], "msg": "没有故障档案文件"}
+            spec = importlib.util.spec_from_file_location("kira_faults", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            dups = mod.find_duplicate_models()
+            return {"dups": dups, "msg": "没有重名模型" if not dups else "发现 %d 处重名" % len(dups)}
+
+        return {"status": "ok", "data": await asyncio.to_thread(_load)}
+
     @register.api("POST", "/watchdog/run")
     async def api_watchdog_run(self, payload: dict = None):
         """自检修。看门狗在跑就只写 trigger，不在跑面板代它跑一轮。"""
@@ -1434,14 +1531,26 @@ class Boot550CPlugin(BasePlugin):
             return {"status": "error", "msg": "自愈没挂起来"}
         payload = payload if isinstance(payload, dict) else {}
         mode = str(payload.get("mode") or "panel")
+        # 面板要反馈：默认等这一轮跑完把耗时和结果带回去；显式 wait=false 才异步
+        wait = payload.get("wait", True) is not False
 
-        async def _run():
-            res = await self.healer.run_watchdog(mode)
-            logger.info("[550C] 自检修（%s）：%s", res.get("mode"), res.get("msg"))
+        if not wait:
+            async def _run():
+                res = await self.healer.run_watchdog(mode)
+                logger.info("[550C] 自检修（%s）：%s", res.get("mode"), res.get("msg"))
 
-        # 代跑可能几十秒，别把面板请求挂着
-        asyncio.create_task(_run(), name="550c-watchdog-run")
-        return {"status": "ok", "msg": "已开始自检"}
+            asyncio.create_task(_run(), name="550c-watchdog-run")
+            return {"status": "ok", "msg": "已开始自检"}
+
+        res = await self.healer.run_watchdog(mode)
+        logger.info("[550C] 自检修（%s）%sms：%s", res.get("mode"), res.get("took_ms"), res.get("msg"))
+        return {"status": "ok" if res.get("ok") else "error",
+                "msg": res.get("msg") or "自检结束",
+                "took_ms": res.get("took_ms"),
+                "verdict": res.get("verdict"),
+                "bad": res.get("bad") or [],
+                "actions": res.get("actions") or [],
+                "data": await asyncio.to_thread(self.healer.watchdog_status)}
 
     # ---- 熔断：一个插件炸得太凶就先把它摘下来，别拉着整个天网陪葬 ----
     @register.api("GET", "/guard")
@@ -1467,7 +1576,7 @@ class Boot550CPlugin(BasePlugin):
         if self.guard is None:
             return {"status": "error", "msg": "熔断没挂起来"}
         payload = payload if isinstance(payload, dict) else {}
-        pid = str(payload.get("id") or "").strip()
+        pid = str(payload.get("pid") or payload.get("id") or "").strip()
         if not pid:
             return {"status": "error", "msg": "没说是哪个插件"}
         res = await self.guard.restore(pid)
@@ -1590,7 +1699,7 @@ class Boot550CPlugin(BasePlugin):
         if self.guard is None:
             return {"status": "error", "msg": "插件熔断没挂起来"}
         payload = payload if isinstance(payload, dict) else {}
-        pid = str(payload.get("pid") or "").strip()
+        pid = str(payload.get("pid") or payload.get("id") or "").strip()
         if not pid:
             return {"status": "error", "msg": "要恢复哪个插件"}
         res = await self.guard.restore(pid)
