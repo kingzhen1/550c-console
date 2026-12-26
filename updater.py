@@ -32,6 +32,8 @@ PROTECTED = (PLUGIN_ID, "kira_ops")
 MARKET_TTL = 3600
 # 主循环的心跳。真正什么时候更新看 next_at，心跳只负责「有没有到点」
 LOOP_TICK = 60
+# 手动检查还占着时，等多久再来看一眼（别空转）
+BUSY_BACKOFF = 30
 # 两个插件之间歇几秒，给插件管理器和磁盘一点喘息
 GAP_SECONDS = 6
 MAX_HISTORY = 30
@@ -196,7 +198,10 @@ class AutoUpdater:
                     await asyncio.sleep(LOOP_TICK)
                     continue
                 if now >= next_at:
-                    await self.run_once(manual=False)
+                    result = await self.run_once(manual=False)
+                    if not result.get("ok"):
+                        # 上一轮还没跑完（或这轮出错）：别空转，歇一会儿再来
+                        await asyncio.sleep(BUSY_BACKOFF)
                     continue
                 wait = min(LOOP_TICK, max(5.0, next_at - now))
                 await asyncio.sleep(wait)

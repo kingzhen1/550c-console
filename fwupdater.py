@@ -33,6 +33,8 @@ RESTART_EXIT_CODE = 42
 RESTART_DELAY_SECONDS = 1.5
 # 主循环心跳，真正什么时候动看 next_at
 LOOP_TICK = 60
+# 手动检查还占着时，等多久再来看一眼（别空转）
+BUSY_BACKOFF = 30
 # release 列表缓存半小时
 RELEASES_TTL = 1800
 # 留几份备份
@@ -268,7 +270,10 @@ class FrameworkUpdater:
                 now = time.time()
                 next_at = float(self._state.get("next_at") or 0)
                 if now >= next_at:
-                    await self.run_once(manual=False)
+                    result = await self.run_once(manual=False)
+                    if not result.get("ok"):
+                        # 上一轮还没跑完（或这轮出错）：别空转，歇一会儿再来
+                        await asyncio.sleep(BUSY_BACKOFF)
                     continue
                 await asyncio.sleep(min(LOOP_TICK, max(5.0, next_at - now)))
             except asyncio.CancelledError:
@@ -439,6 +444,22 @@ class FrameworkUpdater:
         except Exception:
             pass
 
+    def _prune_old_zips(self) -> None:
+        """下载过的源码包只留最近一个，其余删掉，别在手机里越堆越多。"""
+        try:
+            root = _data_root() / "updates"
+            if not root.is_dir():
+                return
+            zips = sorted([p for p in root.glob("*.zip") if p.is_file()],
+                          key=lambda p: p.stat().st_mtime, reverse=True)
+            for old in zips[1:]:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        except Exception:
+            pass
+
     async def _prepare_zip(self, tag: str) -> Path:
         """拿源码包。有缓存就直接用，没有就挑最快的源下载。"""
         from core.utils.github_api import download_asset, pick_fastest_source
@@ -584,6 +605,7 @@ class FrameworkUpdater:
             })
             del self._state["history"][20:]
             self._prune_old_backups()
+            self._prune_old_zips()
             return {"ok": True, "done": True, "tag": target["tag"],
                     "restarting": True, "elapsed": int(time.time()) - started, **result}
         except Exception as exc:
