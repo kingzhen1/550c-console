@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
+<!-- 面板会被 WebView 强缓存，改一次刷不出来的坑就在这：显式禁掉 -->
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>550C 开机动画控制台</title>
 <style>
   :root{
@@ -213,7 +217,7 @@
   .er-fix-note.bad{color:#e05030}
   .btn .cnt.warn{color:var(--amber)}
   .errs{position:absolute;left:50%;bottom:0;transform:translate(-50%,0) translateY(12px) scale(.985);z-index:6;
-    width:min(760px,94%);max-height:min(34vh,360px);
+    width:min(760px,94%);max-height:min(30vh,320px) !important;
     display:flex;flex-direction:column;
     background:linear-gradient(180deg,rgba(12,12,15,.965),rgba(8,8,11,.94));
     border:1px solid var(--line-2);border-bottom:0;border-radius:12px 12px 0 0;box-shadow:0 -8px 40px rgba(0,0,0,.55);
@@ -238,7 +242,7 @@
   .er-row .tm{color:var(--fg-3);font-variant-numeric:tabular-nums}
   .er-body.tv .er-row{grid-template-columns:128px 46px 1fr}
   @media (max-width:600px){
-    .errs{width:100%;bottom:0;max-height:34vh;border-radius:12px 12px 0 0}
+    .errs{width:100%;bottom:0;max-height:30vh !important;border-radius:12px 12px 0 0}
     .errs.expanded{max-height:78vh}
     .er-row{grid-template-columns:64px 1fr}
     .er-row .lv{display:none}
