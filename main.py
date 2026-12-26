@@ -1552,36 +1552,6 @@ class Boot550CPlugin(BasePlugin):
                 "actions": res.get("actions") or [],
                 "data": await asyncio.to_thread(self.healer.watchdog_status)}
 
-    # ---- 熔断：一个插件炸得太凶就先把它摘下来，别拉着整个天网陪葬 ----
-    @register.api("GET", "/guard")
-    async def api_guard(self):
-        if self.guard is None:
-            return {"status": "error", "msg": "熔断没挂起来"}
-        return {"status": "ok", "data": await asyncio.to_thread(self.guard.status)}
-
-    @register.api("POST", "/guard/run")
-    async def api_guard_run(self, payload: dict = None):
-        """手动巡一轮：看日志、停该停的、放该放的。"""
-        if self.guard is None:
-            return {"status": "error", "msg": "熔断没挂起来"}
-        if getattr(self.guard, "_busy", False):
-            return {"status": "ok", "msg": "上一轮还没走完"}
-        res = await self.guard.tick(source="panel")
-        n = len([x for x in (res.get("done") or []) if x.get("ok")])
-        return {"status": "ok", "msg": ("停用 %d 个插件" % n) if n else "这一轮没动手", "data": res}
-
-    @register.api("POST", "/guard/restore")
-    async def api_guard_restore(self, payload: dict = None):
-        """手动放回：把还在冷却里的插件提前恢复。"""
-        if self.guard is None:
-            return {"status": "error", "msg": "熔断没挂起来"}
-        payload = payload if isinstance(payload, dict) else {}
-        pid = str(payload.get("pid") or payload.get("id") or "").strip()
-        if not pid:
-            return {"status": "error", "msg": "没说是哪个插件"}
-        res = await self.guard.restore(pid)
-        return {"status": "ok" if res.get("ok") else "error", "msg": res.get("msg") or "",
-                "data": await asyncio.to_thread(self.guard.status)}
 
     # ---- 自愈之二：报错自动修理 ----
     @register.api("GET", "/repair")
